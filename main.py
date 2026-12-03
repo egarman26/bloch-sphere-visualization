@@ -2,18 +2,28 @@ from dataclasses import dataclass
 from typing import Literal
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 import numpy as np
 from bakery import assert_equal
 from drafter import *
 
-set_website_title("Qubit Visualization")
+set_website_style("98")
+
+set_website_title("Qubit Simulator")
 set_site_information(
     author="Evan Garman",
-    description="Allows the user to visual what happens to a qubit after applying different quantum gates",
+    description=(
+        "Explore how quantum gates change a single qubit using a Bloch sphere."
+    ),
     sources="Thanks Drafter Doc and ChatGPT",
-    planning=["Planning.pdf"],
-    links=[]
+    planning=[
+        "Planning.pdf", "chat 1.pdf", "chat 2.pdf", "chat 3.pdf",
+        "chat 4.pdf", "chat 5.pdf", "chat 6.pdf", "chat 7.pdf",
+        "chat 8.pdf", "chat 9.pdf", "chat 10.pdf", "chat 11.pdf"
+    ],
+    links=["https://github.com/egarman26/bloch-sphere-visualization"]
 )
+
 hide_debug_information()
 set_website_framed(False)
 
@@ -80,8 +90,25 @@ ROTATION_AXES: dict[str, Axis] = {
     "RY": "Y",
     "RZ": "Z",
 }
+
 BACKGROUND_COLORS = ["white", "lightblue", "lightgray", "lavender"]
 INITIAL_COORDINATES = np.array([0.0, 0.0, 1.0])
+
+
+def get_background_css(state: State) -> str:
+    """Create CSS for the selected website background color.
+
+    Parameters:
+    state (State): The current simulator state.
+
+    Returns:
+    str: CSS that applies the selected color to the website body.
+    """
+    return f"""
+    #drafter-body-- {{
+        background-color: {state.background_color};
+    }}
+    """
 
 
 def create_page(state: State, content: list) -> Page:
@@ -94,63 +121,111 @@ def create_page(state: State, content: list) -> Page:
     Returns:
     Page: A Drafter page carrying the state and styled content.
     """
-    css = f"""
-    #drafter-body-- {{
-        background-color: {state.background_color};
-    }}
-    """
-    return Page(state, content, css=css)
+    return Page(state, content, css=get_background_css(state))
 
 
 def create_simulator_display(state: State, message: str) -> list:
-    """Build the portion of the simulator that changes after gate operations.
+    """Build the simulator's visualization, feedback, and nearby controls.
 
     Parameters:
     state (State): The current simulator state.
     message (str): Feedback describing the latest simulator operation.
 
     Returns:
-    list: Components showing the plot, notation, and operation feedback.
+    list: Components showing feedback, the sphere, and simulator controls.
     """
     if state.sphere_shown:
         draw_bloch_sphere(state)
         plot_display = MatPlotLibPlot()
     else:
-        plot_display = Paragraph("The Bloch sphere is currently hidden.")
+        plot_display = Paragraph(
+            "The Bloch sphere is hidden. Turn it on in Settings."
+        )
 
     if state.show_notation:
         notation_display = Paragraph(get_state_notation(state))
     else:
-        notation_display = Paragraph("")
+        notation_display = Paragraph("State notation is hidden in Settings.")
 
-    return [
+    # Keep feedback and controls beside the visualization so users do not
+    # need to scroll between an operation and the result it produces.
+    visualization_panel = Div(
         Header("Bloch Sphere", 2),
+        Paragraph(
+            "The arrow shows the qubit's current state. The north pole is "
+            "|0⟩ and the south pole is |1⟩."
+        ),
         plot_display,
         notation_display,
+        style_flex="1 1 420px",
+        style_min_width="280px",
+    )
+
+    controls_panel = Div(
+        Header("Status and Feedback", 2),
         Paragraph(message),
+        Header("Start Here", 3),
+        Paragraph(
+            "The qubit starts at |0⟩. Try the X gate to flip it to |1⟩, "
+            "then watch the arrow move."
+        ),
+        Button("Try X gate", "apply_gate", [Argument("gate_name", "X")]),
+        Header("Standard Gates", 3),
+        Paragraph("Apply a gate to change the qubit's state."),
+        Row(
+            Button("X", "apply_gate", [Argument("gate_name", "X")]),
+            Button("Y", "apply_gate", [Argument("gate_name", "Y")]),
+            Button("Z", "apply_gate", [Argument("gate_name", "Z")]),
+            style_gap="8px",
+        ),
+        Row(
+            Button("H", "apply_gate", [Argument("gate_name", "H")]),
+            Button("S", "apply_gate", [Argument("gate_name", "S")]),
+            Button("T", "apply_gate", [Argument("gate_name", "T")]),
+            style_gap="8px",
+        ),
+        Header("Rotation Gates", 3),
+        Paragraph("Choose an axis and enter an angle in degrees."),
+        SelectBox("rotation_axis", ["RX", "RY", "RZ"]),
+        TextBox("rotation_angle", "90", "text"),
+        Button("Apply Rotation", "apply_rotation_gate"),
+        Header("Simulator Controls", 3),
+        Row(
+            Button("Undo", "undo_gate"),
+            Button("Reset", "reset"),
+            style_gap="8px",
+        ),
+        style_flex="1 1 320px",
+        style_min_width="280px",
+    )
+
+    return [
+        Row(
+            visualization_panel,
+            controls_panel,
+            style_gap="20px",
+            style_flex_wrap="wrap",
+            style_align_items="flex-start",
+        )
     ]
 
 
 @route
 def index(state: State) -> Page:
-    """Display the simulator's home page.
+    """Open the simulator directly instead of showing a separate blank home.
 
     Parameters:
     state (State): The current simulator state.
 
     Returns:
-    Page: The themed home page with a link to the simulator.
+    Page: The simulator page with a beginner-friendly starting point.
     """
-    return create_page(state, [
-        Header("Qubit Simulator"),
-        Paragraph("Welcome to the Quantum Simulator!"),
-        Button("Open Simulator", "simulator"),
-    ])
+    return simulator(state)
 
 
 @route
 def simulator(state: State) -> Page:
-    """Display the Bloch sphere, gate controls, and simulator navigation.
+    """Display the qubit visualization, feedback, and nearby controls.
 
     Parameters:
     state (State): The current simulator state.
@@ -160,38 +235,27 @@ def simulator(state: State) -> Page:
     """
     return create_page(state, [
         Header("Qubit Simulator"),
+        Paragraph(
+            "Explore how quantum gates change a single qubit. Apply a gate "
+            "and observe the state vector on the Bloch sphere."
+        ),
         Output(
             "simulator_display",
-            create_simulator_display(state, "Ready to apply a gate."),
+            create_simulator_display(
+                state,
+                "Ready. Start with the X gate to see the qubit flip from "
+                "|0⟩ to |1⟩.",
+            ),
         ),
         HorizontalRule(),
-        Header("Standard Gates", 2),
-        Row([
-            Button("X", "apply_gate", [Argument("gate_name", "X")]),
-            Button("Y", "apply_gate", [Argument("gate_name", "Y")]),
-            Button("Z", "apply_gate", [Argument("gate_name", "Z")]),
-        ]),
-        Row([
-            Button("H", "apply_gate", [Argument("gate_name", "H")]),
-            Button("S", "apply_gate", [Argument("gate_name", "S")]),
-            Button("T", "apply_gate", [Argument("gate_name", "T")]),
-        ]),
-        HorizontalRule(),
-        Header("Rotation Gates", 2),
-        Paragraph("Select a rotation axis:"),
-        SelectBox("rotation_axis", ["RX", "RY", "RZ"]),
-        Paragraph("Rotation angle (degrees):"),
-        TextBox("rotation_angle", "90", "text"),
-        Button("Apply Rotation", "apply_rotation_gate"),
-        HorizontalRule(),
-        Header("Simulator Controls", 2),
-        Button("Undo", "undo_gate"),
-        Button("Reset", "reset"),
-        Button("Gate History", "gate_history"),
-        HorizontalRule(),
-        Button("Help", "help"),
-        Button("Settings", "settings"),
-        Button("Home", "index"),
+        Header("Learn More", 2),
+        Row(
+            Button("Help / Beginner Guide", "help"),
+            Button("Gate History", "gate_history"),
+            Button("Settings", "settings"),
+            style_gap="10px",
+            style_flex_wrap="wrap",
+        ),
     ])
 
 
@@ -212,6 +276,7 @@ def apply_gate(state: State, gate_name: str) -> Fragment:
             state,
             create_simulator_display(state, message),
             target="#simulator_display",
+            css=get_background_css(state),
         )
 
     selected_gate = GATES[gate_name]
@@ -231,9 +296,11 @@ def apply_gate(state: State, gate_name: str) -> Fragment:
     return Fragment(
         state,
         create_simulator_display(
-            state, f"Applied {selected_gate.name}: {selected_gate.description}"
+            state, f"{selected_gate.name} applied. {selected_gate.description} "
+            "The updated arrow shows the new qubit state."
         ),
         target="#simulator_display",
+        css=get_background_css(state),
     )
 
 
@@ -259,6 +326,7 @@ def apply_rotation_gate(
             state,
             create_simulator_display(state, error_message),
             target="#simulator_display",
+            css=get_background_css(state),
         )
 
     angle_degrees = float(rotation_angle)
@@ -282,9 +350,11 @@ def apply_rotation_gate(
         state,
         create_simulator_display(
             state,
-            f"Applied {rotation_axis} rotation of {angle_degrees:g} degrees.",
+            f"{rotation_axis} applied: rotated the qubit by "
+            f"{angle_degrees:g} degrees. The arrow shows the new state.",
         ),
         target="#simulator_display",
+        css=get_background_css(state),
     )
 
 
@@ -315,91 +385,84 @@ def validate_rotation_input(rotation_axis: str, rotation_angle: str) -> str:
 
 @route
 def help(state: State) -> Page:
-    """Display explanations of qubits, the Bloch sphere, and gate controls.
+    """Show a beginner-friendly guide to the qubit simulator.
 
     Parameters:
     state (State): The current simulator state.
 
     Returns:
-    Page: The themed help page.
+    Page: The themed tutorial and control explanations.
     """
     return create_page(state, [
-        Header("Help"),
-        Header("What is a Qubit?", 2),
+        Header("Beginner Guide"),
         Paragraph(
-            "A qubit is the basic unit of quantum information. Unlike a "
-            "classical bit, which is either 0 or 1, a qubit can be in a "
-            "superposition of the two computational basis states."
+            "This simulator lets you apply quantum gates to one qubit and "
+            "see how its state changes. You do not need prior quantum "
+            "computing knowledge to try the examples."
+        ),
+        Header("1. Start with the X gate", 2),
+        Paragraph(
+            "The qubit begins in |0⟩, shown at the top of the Bloch sphere. "
+            "Click Try X gate. The X gate flips |0⟩ to |1⟩, moving the "
+            "arrow to the bottom. Apply X again to return to |0⟩."
+        ),
+        Header("2. What is a qubit?", 2),
+        Paragraph(
+            "A qubit is the basic unit of quantum information. A classical "
+            "bit is either 0 or 1; a qubit can also be in a superposition "
+            "of those two states. Its state is written as:"
         ),
         Paragraph("|ψ⟩ = α|0⟩ + β|1⟩"),
         Paragraph(
             "Alpha and beta are probability amplitudes. Their squared "
-            "magnitudes give the probabilities of measuring 0 and 1, "
-            "and those probabilities add up to 1."
+            "magnitudes give the probabilities of measuring 0 or 1."
         ),
-        HorizontalRule(),
-        Header("Understanding the Bloch Sphere", 2),
+        Header("3. Read the Bloch sphere", 2),
         Paragraph(
-            "The Bloch sphere represents the state of a pure single qubit "
-            "as a point on its surface. The north pole is |0⟩ and the "
-            "south pole is |1⟩. The X, Y, and Z coordinates describe "
-            "the direction of the state vector."
+            "The sphere is a picture of a pure qubit's state. The north "
+            "pole represents |0⟩ and the south pole represents |1⟩. The "
+            "arrow points to the current state; gates rotate or transform "
+            "that direction."
         ),
         Paragraph(
-            "The Z coordinate determines computational-basis measurement "
-            "probabilities: P(0) = (1 + z) / 2 and P(1) = (1 - z) / 2. "
-            "The equator therefore gives equal probabilities."
+            "At the equator, measuring 0 or 1 in the computational basis "
+            "has equal probability. The Z coordinate tells you the balance "
+            "between those two measurement outcomes."
+        ),
+        Header("4. What do the gates do?", 2),
+        Paragraph(
+            "X, Y, and Z are Pauli gates. Each rotates the state by 180 "
+            "degrees around its named axis. X flips the north and south "
+            "poles."
         ),
         Paragraph(
-            "The simulator displays pure states. A general mixed state "
-            "would be represented inside the sphere rather than only "
-            "on its surface."
-        ),
-        HorizontalRule(),
-        Header("Understanding Quantum Gates", 2),
-        Paragraph(
-            "Quantum gates transform a qubit's state. The simulator "
-            "represents their effects as transformations of the "
-            "Bloch-sphere coordinates."
-        ),
-        Header("Pauli Gates", 3),
-        Paragraph(
-            "X, Y, and Z are 180-degree rotations around their respective "
-            "axes. The X gate swaps the north and south poles; its effect "
-            "on other states is a rotation around X."
-        ),
-        Header("Hadamard Gate", 3),
-        Paragraph(
-            "The Hadamard gate maps |0⟩ to an equal superposition of |0⟩ "
-            "and |1⟩. It also transforms other states by exchanging the "
-            "X and Z coordinates and reversing Y."
-        ),
-        Header("Phase Gates", 3),
-        Paragraph(
-            "S and T change relative phase without changing computational- "
-            "basis measurement probabilities. S rotates the Bloch vector "
-            "90 degrees around Z; T rotates it 45 degrees around Z."
-        ),
-        Header("Rotation Gates", 3),
-        Paragraph(
-            "RX, RY, and RZ rotate the state around the selected axis. "
-            "Enter an angle in degrees. Positive and negative angles are "
-            "accepted, as are angles larger than one full turn."
-        ),
-        HorizontalRule(),
-        Header("Using the Simulator", 2),
-        Paragraph("Select a standard gate or choose an axis and angle."),
-        Paragraph(
-            "Undo reverses the most recently applied gate. Reset returns "
-            "the qubit to |0⟩ and clears both histories."
+            "H is the Hadamard gate. Starting from |0⟩, it creates an "
+            "equal superposition. S and T are phase gates: they change "
+            "the state's relative phase and rotate it around Z."
         ),
         Paragraph(
-            "Gate History lists applied operations. Settings controls "
-            "the background, Bloch sphere visibility, and state notation."
+            "RX, RY, and RZ rotate around the X, Y, or Z axis by the angle "
+            "you enter. Angles are in degrees; negative and larger-than-" 
+            "360-degree angles are accepted."
         ),
-        HorizontalRule(),
-        Button("Back to Simulator", "simulator"),
-        Button("Home", "index"),
+        Header("5. Use the controls", 2),
+        Paragraph(
+            "Undo reverses the most recent gate. Reset returns the qubit "
+            "to |0⟩ and clears the operation history. Gate History shows "
+            "the operations you have applied."
+        ),
+        Paragraph(
+            "Settings lets you change the background, hide or show the "
+            "Bloch sphere, and hide or show the state notation."
+        ),
+        Header("Try this sequence", 2),
+        NumberedList([
+            "Apply X to move the qubit from |0⟩ to |1⟩.",
+            "Apply X again to return to |0⟩.",
+            "Apply H to create an equal superposition.",
+            "Try a 90-degree RY rotation and compare the arrow's direction.",
+        ]),
+        Button("Return to Simulator", "simulator"),
     ])
 
 
@@ -440,7 +503,10 @@ def undo_gate(state: State) -> Fragment:
     if state.coordinate_history and state.gate_history:
         state.coordinates = state.coordinate_history.pop()
         removed_gate = state.gate_history.pop()
-        message = f"Undid the {removed_gate.name} gate."
+        message = (
+            f"Undid {removed_gate.name}. The arrow now shows the "
+            "previous qubit state."
+        )
     else:
         message = "There are no gates to undo."
 
@@ -448,6 +514,7 @@ def undo_gate(state: State) -> Fragment:
         state,
         create_simulator_display(state, message),
         target="#simulator_display",
+        css=get_background_css(state),
     )
 
 
@@ -517,9 +584,11 @@ def reset(state: State) -> Fragment:
     return Fragment(
         state,
         create_simulator_display(
-            state, "The qubit was reset to its initial state."
+            state,
+            "Reset complete: the qubit is back at |0⟩ and history is cleared."
         ),
         target="#simulator_display",
+        css=get_background_css(state),
     )
 
 
@@ -734,10 +803,15 @@ def draw_bloch_sphere(state: State) -> plt.Figure:
     plt.Figure: The Matplotlib figure containing the Bloch sphere.
     """
     sphere_x, sphere_y, sphere_z = create_sphere()
-    figure = plt.figure()
+    plt.rcParams["savefig.facecolor"] = state.background_color
+    figure = plt.figure(facecolor=state.background_color)
     figure.patch.set_facecolor(state.background_color)
     axes = figure.add_subplot(111, projection="3d")
     axes.set_facecolor(state.background_color)
+    pane_color = to_rgba(state.background_color)
+    axes.xaxis.set_pane_color(pane_color)
+    axes.yaxis.set_pane_color(pane_color)
+    axes.zaxis.set_pane_color(pane_color)
     draw_sphere_surface(axes, sphere_x, sphere_y, sphere_z)
     draw_sphere_axes(axes)
     draw_state_vector(axes, state.coordinates)
