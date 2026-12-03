@@ -3,3 +3,4 @@ Your first Drafter website!
 
 Youtube Video Link:
 
+https://youtu.be/EsYSidaFbo4 
